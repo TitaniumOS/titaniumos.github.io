@@ -1,0 +1,47 @@
+name: Deploy from the distribution repository
+
+# The website's source of truth is the website/ directory of
+# TitaniumOS/titanium. This workflow pulls it and publishes it here, to the
+# GitHub Pages site of the organization, so the site never lags behind the
+# source by more than a day even without any secret being configured.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout this site
+        uses: actions/checkout@v7
+
+      - name: Checkout the distribution repository
+        uses: actions/checkout@v7
+        with:
+          repository: TitaniumOS/titanium
+          ref: main
+          path: source
+
+      - name: Publish
+        run: |
+          # The site is the website/ directory of the distribution
+          # repository; this workflow itself and the git machinery stay.
+          rsync -a --delete --exclude='.git' --exclude='.github' "source/website/" ./
+          rm -rf source
+          if [[ -z "$(git status --porcelain -- . ':!.github')" ]]; then
+            echo "The site is up to date."
+            exit 0
+          fi
+          git config user.name "titanium-website"
+          git config user.email "titanium-website@users.noreply.github.com"
+          git add -A
+          git commit -m "Publish the website from TitaniumOS/titanium@$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/TitaniumOS/titanium/commits/main" | jq -r .sha | cut -c1-9)"
+          git push
